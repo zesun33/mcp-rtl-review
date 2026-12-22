@@ -1,4 +1,6 @@
 import {
+  AstAlwaysBlock,
+  AstSenItem,
   ParsedAst,
   ReviewViolation,
   ReviewSummary,
@@ -12,6 +14,7 @@ export const SUPPORTED_RULES = [
   'COMB_NONBLOCKING_ASSIGN',
   'RESET_POLARITY_MISMATCH',
   'WIDTH_MISMATCH',
+  'UNSIGNED_COMPARISON',
   'UNDRIVEN_NET',
   'COMBINATIONAL_LOOP',
   'UNUSED_SIGNAL',
@@ -46,7 +49,11 @@ export function parseVerilatorOutput(output: string): ReviewViolation[] {
       sevStr === 'Error' ? 'error' : 'warning';
     let fixSuggestion = 'Review and resolve this warning according to RTL design guidelines.';
 
-    if (warnCode === 'WIDTHTRUNC' || warnCode === 'WIDTHEXPAND') {
+    if (warnCode === 'UNSIGNED') {
+      ruleId = 'UNSIGNED_COMPARISON';
+      fixSuggestion =
+        'Check whether this operand can be negative. Use an explicitly signed type or a deliberate cast for a signed comparison.';
+    } else if (warnCode === 'WIDTH' || warnCode === 'WIDTHTRUNC' || warnCode === 'WIDTHEXPAND') {
       ruleId = 'WIDTH_MISMATCH';
       severity = 'warning';
       fixSuggestion =
@@ -97,6 +104,18 @@ export function parseVerilatorOutput(output: string): ReviewViolation[] {
   return violations;
 }
 
+function blockReset(block: AstAlwaysBlock): AstSenItem | undefined {
+  const edge = block.senItems.find(s => s.signalName && /rst|reset/i.test(s.signalName));
+  if (edge) return edge;
+  const signalName = block.constantAssignmentGuard;
+  // A synchronous reset is sampled on the clock. Do not invent a reset edge
+  // or mistake a data enable such as "first" for a reset.
+  if (signalName && /(?:^|_)[as]?(?:rst|reset)(?:_?[nb])?(?:_i)?$/i.test(signalName)) {
+    return { signalName };
+  }
+  return undefined;
+}
+
 export function evaluateAstRules(ast: ParsedAst): {
   violations: ReviewViolation[];
   metrics: ReviewMetrics;
@@ -117,18 +136,14 @@ export function evaluateAstRules(ast: ParsedAst): {
       if (alw.isSequential) {
         sequentialBlocks++;
 
-        // Rule: MISSING_RESET — clocked block with no reset in sensitivity.
-        const hasReset = alw.senItems.some(
-          (s) => s.signalName && /rst|reset/i.test(s.signalName)
-        );
-        if (!hasReset) {
+        if (!blockReset(alw)) {
           violations.push({
             ruleId: 'MISSING_RESET',
             severity: 'warning',
             file: mod.file,
             line: alw.loc.startLine,
             message:
-              'Sequential block has no reset in its sensitivity list. Registers power up in an unknown state.',
+              'No asynchronous reset edge or recognizable synchronous reset branch found in this clocked block.',
             fixSuggestion:
               'Add an asynchronous or synchronous reset (e.g. always @(posedge clk or negedge rst_n) with if (!rst_n)).',
           });
@@ -427,9 +442,7 @@ export function extractResetAudit(
   for (const mod of ast.modules) {
     for (const alw of mod.alwaysBlocks) {
       if (!alw.isSequential) continue;
-      const rst = alw.senItems.find(
-        (s) => s.signalName && /rst|reset/i.test(s.signalName)
-      );
+      const rst = blockReset(alw);
       const issues: string[] = [];
       if (!rst) {
         issues.push('MISSING_RESET');

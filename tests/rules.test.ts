@@ -406,3 +406,12 @@ test('buildAssertion scaffolds SVA per template with polarity handling', () => {
   const noRst = buildAssertion({ signal: 'x', property_type: 'no_x_after_reset' });
   assert.equal(noRst.success, false);
 });
+
+test('unsigned comparisons are separate from width mismatches', () => {
+  const warnings = parseVerilatorOutput(
+    "%Warning-UNSIGNED: x.sv:2:11: Comparison is constant due to unsigned arithmetic\n" +
+    "%Warning-WIDTH: x.sv:7:3: Operator ASSIGN expects 4 bits, but VARREF generates 8 bits."
+  );
+  assert.deepEqual(warnings.map(v => v.ruleId), ['UNSIGNED_COMPARISON', 'WIDTH_MISMATCH']);
+  assert.equal(extractWidthViolations(warnings).totalMismatches, 1);
+});

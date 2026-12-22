@@ -120,6 +120,22 @@ test('Integration: rtl_check_widths detects truncation in width_mismatch', async
   assert.ok(data.widthMismatches[0].fixSuggestion.includes('slice'));
 });
 
+test('Integration: a synchronous DFF reset passes review without an asynchronous edge', async () => {
+  const runner = new ToolRunner();
+  const args = { verilog_sources: ['fixtures/dff.v'], top_module: 'dff', cwd: projectRoot };
+  const review = JSON.parse((await handleRtlReview(runner, {
+    ...args, ruleset: 'standard', include_info: false,
+  })).content[0].text);
+  assert.equal(review.passed, true, JSON.stringify(review.violations));
+  assert.equal(review.score, 100);
+  const audit = JSON.parse((await handleRtlCheckResets(runner, args)).content[0].text);
+  assert.equal(audit.passed, true);
+  assert.equal(audit.blocksWithReset, 1);
+  assert.equal(audit.blocksMissingReset, 0);
+  assert.equal(audit.blocks[0].resetName, 'rst');
+  assert.equal(audit.blocks[0].resetEdge, undefined);
+});
+
 test('Integration: missing_reset flags MISSING_RESET with score 95', async () => {
   const runner = new ToolRunner();
   const res = await handleRtlReview(runner, {
@@ -217,4 +233,25 @@ test('Integration: missing RTL produces an AST error in every AST-backed tool', 
     assert.equal(data.passed, false);
     assert.match(data.error, /Failed to generate or parse AST/);
   }
+});
+
+test('Integration: signed negative detection passes while unsigned comparison is flagged', async () => {
+  const runner = new ToolRunner();
+  for (const name of ['signed_compare', 'unsigned_compare']) {
+    const res = await handleRtlReview(runner, { verilog_sources: [`fixtures/${name}.sv`],
+      top_module: name, cwd: projectRoot, ruleset: 'standard', include_info: false });
+    const data = JSON.parse(res.content[0].text);
+    assert.equal(data.passed, name === 'signed_compare', res.content[0].text);
+    const issues = data.violations.filter((v: any) => v.ruleId === 'UNSIGNED_COMPARISON');
+    assert.equal(issues.length, name === 'signed_compare' ? 0 : 1, res.content[0].text);
+  }
+});
+
+test('Integration: missing sources cannot pass the standalone width audit', async () => {
+  const res = await handleRtlCheckWidths(new ToolRunner(), {
+    verilog_sources: ['fixtures/missing_file.sv'], cwd: projectRoot,
+  });
+  const data = JSON.parse(res.content[0].text);
+  assert.equal(data.passed, false);
+  assert.match(data.error, /lint exited/);
 });

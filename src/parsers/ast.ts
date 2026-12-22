@@ -167,6 +167,7 @@ export function parseVerilatorXml(
             isSequential,
             senItems,
             assignments,
+            constantAssignmentGuard: xmlConstantAssignmentGuard(alw),
             hasResetMismatch,
             resetMismatchDetails,
           });
@@ -254,6 +255,20 @@ function extractTargetVar(assignNode: any): string | undefined {
       ? assignNode['varref'][assignNode['varref'].length - 1]
       : assignNode['varref'];
     return varref['@_name'];
+  }
+  return undefined;
+}
+
+// Verilator can swap the branches when normalizing an inverted condition.
+// Only consider a direct guard and assignment, not a reset in a nested expression.
+function xmlConstantAssignmentGuard(alw: any): string | undefined {
+  const conditions = (alw.begin?.[0] ?? alw).if;
+  const guard = Array.isArray(conditions) ? conditions[0] : conditions;
+  if (!guard) return undefined;
+  const ref = guard.varref ?? guard.not?.varref ?? guard.lognot?.varref;
+  for (const branch of [guard, ...(guard.begin ?? [])]) {
+    const assignments = [...(branch.assign ?? []), ...(branch.assigndly ?? [])];
+    if (assignments.some(a => a.const !== undefined)) return ref?.['@_name'];
   }
   return undefined;
 }
@@ -376,11 +391,27 @@ export function parseVerilatorJson(
         }
       }
       alwaysBlocks.push({ loc, senItems, isSequential, assignments,
+        constantAssignmentGuard: jsonConstantAssignmentGuard(alw),
         hasResetMismatch: !!resetMismatchDetails, resetMismatchDetails });
     }
     modules.push({ name: mod.name || 'unknown', file, alwaysBlocks });
   }
   return { files, modules };
+}
+
+function jsonConstantAssignmentGuard(alw: any): string | undefined {
+  const body = alw.stmtsp?.[0];
+  const guard = body?.type === 'BEGIN' ? body.stmtsp?.[0] : body;
+  if (guard?.type !== 'IF') return undefined;
+  const cond = guard.condp?.[0];
+  const ref = cond?.type === 'NOT' || cond?.type === 'LOGNOT' ? cond.lhsp?.[0] : cond;
+  if (ref?.type !== 'VARREF') return undefined;
+  for (const branch of [...(guard.thensp ?? []), ...(guard.elsesp ?? [])]) {
+    const statements = branch.type === 'BEGIN' ? branch.stmtsp ?? [] : [branch];
+    if (statements.some((s: any) => (s.type === 'ASSIGN' || s.type === 'ASSIGNDLY')
+      && s.rhsp?.[0]?.type === 'CONST')) return ref.name;
+  }
+  return undefined;
 }
 
 function findJsonNodes(node: any, ...types: string[]): any[] {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ToolRunner } from '../src/runner.js';
 import { AstGenerationResult } from '../src/parsers/types.js';
+import { handleRtlCheckWidths } from '../src/tools/widths.js';
 import { handleRtlReview } from '../src/tools/review.js';
 import { handleRtlCheckAssignments } from '../src/tools/assignments.js';
 import { handleRtlCheckResets } from '../src/tools/resets.js';
@@ -36,3 +37,15 @@ for (const [label, result] of cases) {
     }
   });
 }
+
+test('a lint timeout with exit zero cannot pass a width audit', async () => {
+  const runner = new ToolRunner();
+  runner.execute = async () => ({ timedOut: true, exitCode: 0, stdout: '', stderr: '' });
+  const args = { verilog_sources: ['fixtures/clean_counter.v'] };
+  const widths = JSON.parse((await handleRtlCheckWidths(runner, args)).content[0].text);
+  assert.equal(widths.passed, false);
+  assert.match(widths.error, /timed out/);
+  const review = JSON.parse((await handleRtlReview(runner, args)).content[0].text);
+  assert.equal(review.passed, false);
+  assert.ok(review.violations.some((v: any) => v.ruleId === 'LINT_ERROR'));
+});

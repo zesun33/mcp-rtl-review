@@ -95,6 +95,8 @@ export interface AstAlwaysBlock {
   isSequential: boolean;
   senItems: AstSenItem[];
   assignments: AstAssignment[];
+  /** Simple outer if guard with a literal assignment in one of its branches. */
+  constantAssignmentGuard?: string;
   hasResetMismatch?: boolean;
   resetMismatchDetails?: {
     resetName: string;

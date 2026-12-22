@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLocation, parseVerilatorXml } from '../src/parsers/ast.js';
+import { parseLocation, parseVerilatorJson, parseVerilatorXml } from '../src/parsers/ast.js';
+import { evaluateAstRules, extractResetAudit } from '../src/rules/engine.js';
 
 test('parseLocation extracts components accurately', () => {
   const loc = parseLocation('d,12,19,12,21');
@@ -89,9 +90,48 @@ test('parseVerilatorXml identifies combinational always block with blocking assi
   assert.equal(alw.assignments[0].targetVar, 'result');
 });
 
+test('synchronous resets are scoped to their own clocked block in XML and JSON', () => {
+  // A normalized active-low reset can put the constant assignment in the else branch.
+  const cases = [
+    { name: 'rst_n', constant: true },
+    { name: 'first', constant: true },
+    { name: 'enable', constant: true },
+    { name: 'rst', constant: false },
+  ];
+  const xml = cases.map(({ name, constant }) => `
+    <always>
+      <sentree><senitem edgeType="POS"><varref name="clk"/></senitem></sentree>
+      <begin><if><varref name="${name}"/>
+        <begin><assigndly><varref name="d"/><varref name="q"/></assigndly></begin>
+        <begin><assigndly>${constant ? '<const name="0"/>' : '<varref name="d2"/>'}<varref name="q"/></assigndly></begin>
+      </if></begin>
+    </always>`).join('');
+  const blocks = cases.map(({ name, constant }) => ({
+    type: 'ALWAYS',
+    sentreep: [{ type: 'SENITEM', edgeType: 'POS', sensp: [{ type: 'VARREF', name: 'clk' }] }],
+    stmtsp: [{
+      type: 'IF', condp: [{ type: 'VARREF', name }],
+      thensp: [{ type: 'ASSIGNDLY', rhsp: [{ type: 'VARREF', name: 'd' }] }],
+      elsesp: [{ type: 'ASSIGNDLY', rhsp: [constant ? { type: 'CONST', name: '0' } : { type: 'VARREF', name: 'd2' }] }],
+    }],
+  }));
+  for (const ast of [
+    parseVerilatorXml(`<verilator_xml><netlist><module name="pair">${xml}</module></netlist></verilator_xml>`),
+    parseVerilatorJson(JSON.stringify({ type: 'NETLIST', modulesp: [
+      { type: 'MODULE', name: 'pair', stmtsp: blocks },
+    ] }), '{"files":{}}'),
+  ]) {
+    const { violations } = evaluateAstRules(ast);
+    assert.deepEqual(violations.map(v => v.ruleId), Array(3).fill('MISSING_RESET'));
+    const audit = extractResetAudit(ast, violations);
+    assert.deepEqual(audit.blocks.map(b => b.hasReset), [true, false, false, false]);
+    assert.equal(audit.blocks[0].resetName, 'rst_n');
+    assert.equal(audit.blocks[0].resetEdge, undefined);
+  }
+});
+
 test('parseVerilatorJson reads an actual 5.050 tree, file metadata, and normalized reset branches', async () => {
   const fs = await import('node:fs');
-  const { parseVerilatorJson } = await import('../src/parsers/ast.js');
   const tree = fs.readFileSync(new URL('../fixtures/clean_counter.tree.json', import.meta.url), 'utf8');
   const metadata = fs.readFileSync(new URL('../fixtures/clean_counter.tree.meta.json', import.meta.url), 'utf8');
   const source = fs.readFileSync(new URL('../fixtures/clean_counter.v', import.meta.url), 'utf8');
@@ -108,8 +148,7 @@ test('parseVerilatorJson reads an actual 5.050 tree, file metadata, and normaliz
   assert.equal(alw.hasResetMismatch, false);
 });
 
-test('JSON assignments use lhsp as the destination even when rhsp names another variable', async () => {
-  const { parseVerilatorJson } = await import('../src/parsers/ast.js');
+test('JSON assignments use lhsp as the destination even when rhsp names another variable', () => {
   const tree = {type:'NETLIST', modulesp:[{type:'MODULE', name:'example', loc:'a,1:1,1:8', stmtsp:[
     {type:'ALWAYS', loc:'a,2:1,2:7', sentreep:[], stmtsp:[
       {type:'ASSIGN', loc:'a,3:7,3:8', rhsp:[{type:'VARREF',name:'input_value'}], lhsp:[{type:'VARREF',name:'output_value'}]},

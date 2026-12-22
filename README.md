@@ -70,6 +70,7 @@ The examples below illustrate tool requests and result fields. Timings, counts, 
     "COMB_NONBLOCKING_ASSIGN",
     "RESET_POLARITY_MISMATCH",
     "WIDTH_MISMATCH",
+    "UNSIGNED_COMPARISON",
     "UNDRIVEN_NET",
     "COMBINATIONAL_LOOP",
     "UNUSED_SIGNAL",
@@ -100,7 +101,7 @@ The examples below illustrate tool requests and result fields. Timings, counts, 
     "combinationalBlocks": 0,
     "linesAnalyzed": 16
   },
-  "rulesChecked": ["SEQ_BLOCKING_ASSIGN", "COMB_NONBLOCKING_ASSIGN", "RESET_POLARITY_MISMATCH", "WIDTH_MISMATCH", "UNDRIVEN_NET", "COMBINATIONAL_LOOP", "UNUSED_SIGNAL", "MISSING_RESET", "LATCH_RISK", "MULTIPLE_DRIVERS", "CASE_DEFAULT_MISSING", "INITIAL_BLOCK_SYNTH"]
+  "rulesChecked": ["SEQ_BLOCKING_ASSIGN", "COMB_NONBLOCKING_ASSIGN", "RESET_POLARITY_MISMATCH", "WIDTH_MISMATCH", "UNSIGNED_COMPARISON", "UNDRIVEN_NET", "COMBINATIONAL_LOOP", "UNUSED_SIGNAL", "MISSING_RESET", "LATCH_RISK", "MULTIPLE_DRIVERS", "CASE_DEFAULT_MISSING", "INITIAL_BLOCK_SYNTH"]
 }
 ```
 
@@ -189,7 +190,9 @@ The examples below illustrate tool requests and result fields. Timings, counts, 
 
 The server selects `--json-only` when the installed Verilator advertises it and reads the JSON tree with its separate file metadata. Older toolchains without that option use `--xml-only`. Both feed the same assignment/reset rule engine. Verilator removed XML output in 5.046; see the [official option reference](https://verilator.org/guide/latest/exe_verilator.html#cmdoption-xml-only).
 
-Verified against the available container toolchains: all 12 integration tests pass on both Verilator 5.050 (JSON) and 5.020 (legacy XML). The JSON parser fixture was captured from 5.050's `clean_counter` output; pointer metadata is excluded because review uses file IDs and source locations.
+`rtl_review` and `rtl_check_resets` recognize a synchronous reset when an outer `if` tests a conventional reset signal such as `rst` or `rst_n` and a branch assigns a constant. The audit reports the signal name and omits `resetEdge` for this case. This check is a block-level heuristic. Complex guards or unconventional names may need manual review, and a recognized branch does not establish that every register resets correctly.
+
+The original 12 integration tests ran on Verilator 5.050 (JSON) and 5.020 (legacy XML). The expanded suite includes the `signed_compare` and `unsigned_compare` fixtures. The full review maps Verilator's `UNSIGNED` diagnostic to `UNSIGNED_COMPARISON` when an unsigned value is compared with zero in a way that produces a constant result. This rule does not establish general arithmetic correctness. A failed lint process cannot pass the width audit. The JSON parser fixture was captured from 5.050's `clean_counter` output; pointer metadata is excluded because review uses file IDs and source locations.
 
 Compiler diagnostics and nonzero exits are preserved through temporary-file cleanup. Missing, malformed, or module-free AST output produces a failed review/assignment/reset audit, even if the compiler exits zero. Source paths and top-module arguments are passed as literal arguments rather than interpolated shell text.
 

@@ -183,6 +183,9 @@ fi
       cwd: options.cwd,
       timeoutMs: options.timeoutMs ?? 20000,
     });
+    if (res.timedOut) {
+      return { format: 'json', content: '', stderr: 'Verilator AST generation timed out', exitCode: 124 };
+    }
     const newline = res.stdout.indexOf('\n');
     const header = res.stdout.slice(0, newline);
     if (header !== 'json' && header !== 'xml') {
@@ -217,6 +220,10 @@ fi
       cwd: options.cwd,
       timeoutMs: options.timeoutMs ?? 15000,
     });
+    if (res.timedOut) throw new Error('Verilator lint timed out');
+    if (res.exitCode !== 0) {
+      throw new Error(`Verilator lint exited with code ${res.exitCode}. ${res.stderr.trim().slice(0, 500)}`);
+    }
     return `${res.stdout}\n${res.stderr}`;
   }
 }

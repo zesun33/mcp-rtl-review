@@ -21,10 +21,17 @@ export async function handleRtlCheckWidths(
   runner: ToolRunner,
   args: z.infer<typeof rtlCheckWidthsSchema>
 ) {
-  const lintOutput = await runner.runLint(args.verilog_sources, {
-    topModule: args.top_module,
-    cwd: args.cwd,
-  });
+  let lintOutput: string;
+  try {
+    lintOutput = await runner.runLint(args.verilog_sources, {
+      topModule: args.top_module,
+      cwd: args.cwd,
+    });
+  } catch (err) {
+    return {
+      content: [{ type: 'text' as const, text: JSON.stringify({ passed: false, error: String(err) }) }],
+    };
+  }
 
   const compilerViolations = parseVerilatorOutput(lintOutput);
   const result = extractWidthViolations(compilerViolations);

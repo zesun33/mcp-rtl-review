@@ -62,12 +62,19 @@ export async function handleRtlReview(
   });
 
   // 2. Run semantic linting
-  const lintOutput = await runner.runLint(args.verilog_sources, {
-    topModule: args.top_module,
-    cwd: args.cwd,
-  });
-
-  const compilerViolations = parseVerilatorOutput(lintOutput);
+  let compilerViolations: ReviewViolation[];
+  try {
+    const lintOutput = await runner.runLint(args.verilog_sources, {
+      topModule: args.top_module,
+      cwd: args.cwd,
+    });
+    compilerViolations = parseVerilatorOutput(lintOutput);
+  } catch (err) {
+    compilerViolations = [{
+      ruleId: 'LINT_ERROR', severity: 'error', file: args.verilog_sources[0], line: 1,
+      message: String(err), fixSuggestion: 'Resolve lint execution errors before interpreting this review.',
+    }];
+  }
 
   // Source-text rules (no AST needed). Dedupe against compiler findings so
   // the CASE_DEFAULT_MISSING fallback never double-reports one case block.

@@ -52,19 +52,27 @@ run_gate_2() {
   pass 2 "TypeScript compiled cleanly"
 }
 
+# Force TAP for interactive and non-interactive callers. A skipped or
+# empty test file must not satisfy a mandatory gate.
+require_tests() {
+  awk '{ print } /^# tests / { n=$3 } /^# pass / { passed=$3 }
+       /^# (fail|cancelled|skipped|todo) / { incomplete += $3 }
+       END { if (n < 1 || passed != n || incomplete) exit 1 }'
+}
+
 run_gate_3() {
   echo "--- Gate 3: Unit Tests (Parsers & Schema Contract) ---"
-  npm run test:unit || fail 3 "Unit tests failed"
+  npm run test:unit | require_tests || fail 3 "Unit tests failed"
   pass 3 "Unit and schema contract tests passed"
 }
 
 run_gate_4() {
   echo "--- Gate 4: Fixture Integration (Podman Verilator AST & Review) ---"
   if [ "${QUICK}" = "1" ]; then
-    pass 4 "Fixture integration skipped (--quick)"
+    echo "[SKIPPED] Gate 4: live fixtures (--quick)"
     return 0
   fi
-  npx tsx --test tests/integration.test.ts || fail 4 "Integration tests failed"
+  ./node_modules/.bin/tsx --test --test-reporter=tap tests/integration.test.ts | require_tests || fail 4 "Integration tests failed"
   pass 4 "Podman container integration passed on RTL review fixtures"
 }
 
@@ -100,7 +108,7 @@ case "${GATE}" in
     run_gate_5
     run_gate_6
     echo ""
-    echo -e "\033[0;32m=== All Gates Cleared: mcp-rtl-review Verified ===\033[0m"
+    echo -e "\033[0;32m=== Requested checks complete: mcp-rtl-review ===\033[0m"
     ;;
   *)
     fail "?" "Unknown gate: ${GATE}"
