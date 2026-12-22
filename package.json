@@ -37,6 +37,6 @@
     "url": "https://github.com/zesun33/mcp-rtl-review.git"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   }
 }

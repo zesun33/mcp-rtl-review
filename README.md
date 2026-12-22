@@ -21,6 +21,8 @@ Review RTL assignment, width, and reset rules before simulation through an MCP s
 [Choose another project](https://github.com/zesun33/personal-projects/blob/main/GETTING_STARTED.md).
 <!-- END GENERATED PROJECT GUIDE -->
 
+**Node.js 20+ is required for the locked dependencies.** Use Node.js 22 for development. With nvm, run `nvm install` in this checkout, then `npm ci --engine-strict` and `npm run build`.
+
 > Model Context Protocol (MCP) server for AST-backed static RTL code review, semantic bug detection, and code review scoring.
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
